@@ -1,0 +1,7 @@
+{
+    Filter = {
+        Bundles = (
+            "com.alberun.mamoball.soccer"
+        );
+    };
+}
