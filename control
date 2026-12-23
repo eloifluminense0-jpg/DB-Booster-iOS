@@ -1,0 +1,7 @@
+Package: com.vinci.dbbooster
+Name: DB Booster
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: Painel flutuante de configuração para iOS
+Author: VINCI
+Section: Tweaks
