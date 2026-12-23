@@ -13,6 +13,21 @@ static CGFloat gDBGapMs = 300.0;
 @interface DBBoosterWindow : UIWindow
 @end
 
+@interface DBBoosterViewController : UIViewController
+@end
+
+@implementation DBBoosterViewController
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskLandscape;
+}
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
+    return UIInterfaceOrientationLandscapeRight;
+}
+- (BOOL)shouldAutorotate {
+    return NO;
+}
+@end
+
 @implementation DBBoosterWindow
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
@@ -37,12 +52,12 @@ static void DBUpdateValues(void) {
 
 static void DBSetPanelVisible(BOOL visible) {
     gDBPanel.hidden = !visible;
-    gDBStatus.text = visible ? @"CONFIGURAÇÃO ABERTA" : @"Toque ou use 3 dedos no botão";
+    gDBStatus.text = visible ? @"CONFIGURAÇÃO ABERTA" : @"Segure 3 dedos na tela para abrir";
 }
 
 @interface DBBoosterTarget : NSObject
 - (void)handleHandleTap:(id)sender;
-- (void)handleThreeFingerTap:(UITapGestureRecognizer *)gesture;
+- (void)handleThreeFingerHold:(UILongPressGestureRecognizer *)gesture;
 - (void)holdChanged:(UISlider *)slider;
 - (void)gapChanged:(UISlider *)slider;
 @end
@@ -50,10 +65,12 @@ static void DBSetPanelVisible(BOOL visible) {
 @implementation DBBoosterTarget
 - (void)handleHandleTap:(id)sender {
     (void)sender;
-    DBSetPanelVisible(gDBPanel.hidden);
+    // O botão DB fica reservado para executar o combo passe -> chute.
+    // A integração dos toques nos controles do jogo ainda precisa ser ligada.
+    gDBStatus.text = @"Combo passe → chute ainda não conectado";
 }
-- (void)handleThreeFingerTap:(UITapGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateRecognized) {
+- (void)handleThreeFingerHold:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateBegan) {
         DBSetPanelVisible(gDBPanel.hidden);
     }
 }
@@ -72,13 +89,21 @@ static DBBoosterTarget *gDBTarget;
 static void DBInstallPanel(void) {
     if (gDBWindow || !UIApplication.sharedApplication) return;
 
-    CGRect screen = UIScreen.mainScreen.bounds;
-    gDBWindow = [[DBBoosterWindow alloc] initWithFrame:screen];
+    UIWindowScene *scene = nil;
+    for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
+        if ([candidate isKindOfClass:UIWindowScene.class] && candidate.activationState == UISceneActivationStateForegroundActive) {
+            scene = (UIWindowScene *)candidate;
+            break;
+        }
+    }
+    CGRect screen = scene ? scene.coordinateSpace.bounds : UIScreen.mainScreen.bounds;
+    gDBWindow = scene ? [[DBBoosterWindow alloc] initWithWindowScene:scene] : [[DBBoosterWindow alloc] initWithFrame:screen];
+    gDBWindow.frame = screen;
     gDBWindow.windowLevel = UIWindowLevelAlert + 1;
     gDBWindow.backgroundColor = UIColor.clearColor;
     gDBWindow.userInteractionEnabled = YES;
 
-    UIViewController *root = [UIViewController new];
+    UIViewController *root = [DBBoosterViewController new];
     root.view.backgroundColor = UIColor.clearColor;
     gDBWindow.rootViewController = root;
 
@@ -94,10 +119,11 @@ static void DBInstallPanel(void) {
     [gDBHandle addTarget:gDBTarget action:@selector(handleHandleTap:) forControlEvents:UIControlEventTouchUpInside];
     [root.view addSubview:gDBHandle];
 
-    UITapGestureRecognizer *threeTap = [[UITapGestureRecognizer alloc] initWithTarget:gDBTarget action:@selector(handleThreeFingerTap:)];
-    threeTap.numberOfTouchesRequired = 3;
-    threeTap.numberOfTapsRequired = 1;
-    [gDBHandle addGestureRecognizer:threeTap];
+    UILongPressGestureRecognizer *threeFingerHold = [[UILongPressGestureRecognizer alloc] initWithTarget:gDBTarget action:@selector(handleThreeFingerHold:)];
+    threeFingerHold.numberOfTouchesRequired = 3;
+    threeFingerHold.minimumPressDuration = 0.45;
+    threeFingerHold.cancelsTouchesInView = NO;
+    [root.view addGestureRecognizer:threeFingerHold];
 
     gDBPanel = [[UIView alloc] initWithFrame:CGRectMake(18, 158, 280, 224)];
     gDBPanel.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.97];
@@ -135,7 +161,7 @@ static void DBInstallPanel(void) {
     [gapSlider addTarget:gDBTarget action:@selector(gapChanged:) forControlEvents:UIControlEventValueChanged];
     [gDBPanel addSubview:gapSlider];
 
-    UILabel *note = DBLabel(@"Ajustes de interface; integração do macro ainda pendente.", CGRectMake(16, 187, 250, 26), 10, [UIColor colorWithWhite:0.72 alpha:1]);
+    UILabel *note = DBLabel(@"Segure 3 dedos para abrir/fechar. Combo ainda precisa integrar os controles do jogo.", CGRectMake(16, 187, 250, 26), 10, [UIColor colorWithWhite:0.72 alpha:1]);
     note.numberOfLines = 2;
     [gDBPanel addSubview:note];
 
