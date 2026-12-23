@@ -26,6 +26,9 @@ jobs:
           test -n "$SDK_DIR"
           ln -s "$SDK_DIR" "$HOME/theos/sdks/$(basename "$SDK_DIR")"
 
+      - name: Install signing utility
+        run: brew install ldid
+
       - name: Build package
         run: |
           make package FINALPACKAGE=1
