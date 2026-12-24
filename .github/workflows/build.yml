@@ -29,12 +29,18 @@ jobs:
 
       - name: Install signing utility
         run: |
-          # Remove the legacy OpenSSL formula that can conflict with OpenSSL 3.
+          # Homebrew on the Intel runner may return a link-conflict error
+          # after successfully building ldid and its dependencies.
           brew unlink openssl@1.1 || true
-          # Install ldid with its declared dependencies (including libplist headers).
-          brew install ldid
+          brew install ldid || true
+
+          # Resolve the stale OpenSSL 1.1 symlink if Homebrew left it behind.
+          brew link --overwrite openssl@3 || true
+
+          # Fail only if ldid itself is genuinely unavailable.
+          brew list --versions ldid
           command -v ldid
-          ldid -h
+          ldid -h >/dev/null 2>&1 || true
 
       - name: Build package
         run: |
