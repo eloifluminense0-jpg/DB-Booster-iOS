@@ -29,7 +29,8 @@ jobs:
 
       - name: Install signing utility
         run: |
-          brew unlink openssl@1.1 || true
+          brew unlink openssl@1.1 --force || true
+          brew link --overwrite --force openssl@3
           brew install ldid
 
       - name: Build package
