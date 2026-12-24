@@ -185,7 +185,7 @@ static BOOL DBInvokeNoArgs(void *method, void *object) {
     return exception == NULL;
 }
 
-static BOOL DBReadKickState(DBKickMacroContext *context, int32_t *state) {
+static BOOL DBReadKickState(const DBKickMacroContext *context, int32_t *state) {
     if (!context || !context->getKickState || !state) return NO;
     void *exception = NULL;
     void *boxedValue = gDBIl2Cpp.runtime_invoke(context->getKickState, NULL, NULL, &exception);
@@ -249,7 +249,7 @@ static void DBFinishMacro(NSString *message) {
     if (gDBStatus) gDBStatus.text = message;
 }
 
-static BOOL DBPressAndVerify(void *button, void *downMethod, DBKickMacroContext *context, int32_t expectedState) {
+static BOOL DBPressAndVerify(void *button, void *downMethod, const DBKickMacroContext *context, int32_t expectedState) {
     if (!DBInvokeNoArgs(downMethod, button)) return NO;
     int32_t actualState = 0;
     if (!DBReadKickState(context, &actualState) || actualState != expectedState) {
