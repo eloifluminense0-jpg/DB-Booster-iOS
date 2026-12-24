@@ -69,6 +69,241 @@ static void DBSetPanelVisible(BOOL visible) {
     [gDBWindow.rootViewController.view bringSubviewToFront:gDBHandle];
 }
 
+
+#import <dlfcn.h>
+#import <stdint.h>
+#import <string.h>
+
+typedef struct {
+    void *(*domain_get)(void);
+    const void **(*domain_get_assemblies)(void *, size_t *);
+    void *(*assembly_get_image)(const void *);
+    const char *(*image_get_name)(const void *);
+    void *(*class_from_name)(void *, const char *, const char *);
+    void *(*class_get_field_from_name)(void *, const char *);
+    void *(*class_get_method_from_name)(void *, const char *, int);
+    uint32_t (*field_get_flags)(void *);
+    void (*field_get_value)(void *, void *, void *);
+    void (*field_static_get_value)(void *, void *);
+    void *(*runtime_invoke)(const void *, void *, void **, void **);
+    void *(*object_get_class)(void *);
+    void *(*object_unbox)(void *);
+    void (*runtime_class_init)(void *);
+} DBIl2CppAPI;
+
+static DBIl2CppAPI gDBIl2Cpp;
+static BOOL gDBIl2CppLoaded = NO;
+static BOOL gDBMacroRunning = NO;
+
+typedef struct {
+    void *kickButton;
+    void *powerKickButton;
+    void *kickDown;
+    void *kickUp;
+    void *powerDown;
+    void *powerUp;
+    void *getKickState;
+    int32_t kickStateValue;
+    int32_t powerKickStateValue;
+} DBKickMacroContext;
+
+static BOOL DBLoadIl2Cpp(void) {
+    if (gDBIl2CppLoaded) return YES;
+#define DB_RESOLVE(field, symbol) gDBIl2Cpp.field = dlsym(RTLD_DEFAULT, symbol)
+    DB_RESOLVE(domain_get, "il2cpp_domain_get");
+    DB_RESOLVE(domain_get_assemblies, "il2cpp_domain_get_assemblies");
+    DB_RESOLVE(assembly_get_image, "il2cpp_assembly_get_image");
+    DB_RESOLVE(image_get_name, "il2cpp_image_get_name");
+    DB_RESOLVE(class_from_name, "il2cpp_class_from_name");
+    DB_RESOLVE(class_get_field_from_name, "il2cpp_class_get_field_from_name");
+    DB_RESOLVE(class_get_method_from_name, "il2cpp_class_get_method_from_name");
+    DB_RESOLVE(field_get_flags, "il2cpp_field_get_flags");
+    DB_RESOLVE(field_get_value, "il2cpp_field_get_value");
+    DB_RESOLVE(field_static_get_value, "il2cpp_field_static_get_value");
+    DB_RESOLVE(runtime_invoke, "il2cpp_runtime_invoke");
+    DB_RESOLVE(object_get_class, "il2cpp_object_get_class");
+    DB_RESOLVE(object_unbox, "il2cpp_object_unbox");
+    DB_RESOLVE(runtime_class_init, "il2cpp_runtime_class_init");
+#undef DB_RESOLVE
+    gDBIl2CppLoaded =
+        gDBIl2Cpp.domain_get &&
+        gDBIl2Cpp.domain_get_assemblies &&
+        gDBIl2Cpp.assembly_get_image &&
+        gDBIl2Cpp.image_get_name &&
+        gDBIl2Cpp.class_from_name &&
+        gDBIl2Cpp.class_get_field_from_name &&
+        gDBIl2Cpp.class_get_method_from_name &&
+        gDBIl2Cpp.field_get_flags &&
+        gDBIl2Cpp.field_get_value &&
+        gDBIl2Cpp.field_static_get_value &&
+        gDBIl2Cpp.runtime_invoke &&
+        gDBIl2Cpp.object_get_class &&
+        gDBIl2Cpp.object_unbox &&
+        gDBIl2Cpp.runtime_class_init;
+    return gDBIl2CppLoaded;
+}
+
+static void *DBFindGameClass(const char *className) {
+    if (!DBLoadIl2Cpp()) return NULL;
+    void *domain = gDBIl2Cpp.domain_get();
+    if (!domain) return NULL;
+    size_t count = 0;
+    const void **assemblies = gDBIl2Cpp.domain_get_assemblies(domain, &count);
+    if (!assemblies) return NULL;
+    for (size_t i = 0; i < count; i++) {
+        void *image = gDBIl2Cpp.assembly_get_image(assemblies[i]);
+        if (!image) continue;
+        void *klass = gDBIl2Cpp.class_from_name(image, "", className);
+        if (klass) return klass;
+    }
+    return NULL;
+}
+
+static void *DBGetObjectField(void *object, const char *fieldName) {
+    if (!object) return NULL;
+    void *klass = gDBIl2Cpp.object_get_class(object);
+    if (!klass) return NULL;
+    void *field = gDBIl2Cpp.class_get_field_from_name(klass, fieldName);
+    if (!field) return NULL;
+    void *value = NULL;
+    gDBIl2Cpp.field_get_value(object, field, &value);
+    return value;
+}
+
+static BOOL DBGetStaticValue(void *klass, const char *fieldName, void *outValue) {
+    if (!klass || !outValue) return NO;
+    void *field = gDBIl2Cpp.class_get_field_from_name(klass, fieldName);
+    if (!field || !(gDBIl2Cpp.field_get_flags(field) & 0x10)) return NO;
+    gDBIl2Cpp.field_static_get_value(field, outValue);
+    return YES;
+}
+
+static BOOL DBInvokeNoArgs(void *method, void *object) {
+    if (!method || !object) return NO;
+    void *exception = NULL;
+    gDBIl2Cpp.runtime_invoke(method, object, NULL, &exception);
+    return exception == NULL;
+}
+
+static BOOL DBReadKickState(DBKickMacroContext *context, int32_t *state) {
+    if (!context || !context->getKickState || !state) return NO;
+    void *exception = NULL;
+    void *boxedValue = gDBIl2Cpp.runtime_invoke(context->getKickState, NULL, NULL, &exception);
+    if (exception || !boxedValue) return NO;
+    void *unboxedValue = gDBIl2Cpp.object_unbox(boxedValue);
+    if (!unboxedValue) return NO;
+    memcpy(state, unboxedValue, sizeof(int32_t));
+    return YES;
+}
+
+static BOOL DBResolveKickMacro(DBKickMacroContext *context) {
+    if (!context || !DBLoadIl2Cpp()) return NO;
+    memset(context, 0, sizeof(*context));
+
+    void *layoutClass = DBFindGameClass("GamePadLayout");
+    void *kickStateClass = DBFindGameClass("KickState");
+    if (!layoutClass || !kickStateClass) return NO;
+
+    gDBIl2Cpp.runtime_class_init(layoutClass);
+    void *layoutInstance = NULL;
+    if (!DBGetStaticValue(layoutClass, "instance", &layoutInstance) || !layoutInstance) return NO;
+
+    void *kickLayout = DBGetObjectField(layoutInstance, "kickButtonsLayout");
+    if (!kickLayout) return NO;
+    context->kickButton = DBGetObjectField(kickLayout, "ibKick");
+    context->powerKickButton = DBGetObjectField(kickLayout, "ibPowerKick");
+    if (!context->kickButton || !context->powerKickButton) return NO;
+
+    void *kickClass = gDBIl2Cpp.object_get_class(kickLayout);
+    void *buttonClass = gDBIl2Cpp.object_get_class(context->kickButton);
+    if (!kickClass || !buttonClass) return NO;
+
+    context->kickDown = gDBIl2Cpp.class_get_method_from_name(buttonClass, "OnPointerDown", 0);
+    context->kickUp = gDBIl2Cpp.class_get_method_from_name(buttonClass, "OnPointerUp", 0);
+    context->powerDown = context->kickDown;
+    context->powerUp = context->kickUp;
+    context->getKickState = gDBIl2Cpp.class_get_method_from_name(kickClass, "GetKickState", 0);
+
+    void *kickEnumValue = NULL;
+    void *powerEnumValue = NULL;
+    BOOL hasKick = DBGetStaticValue(kickStateClass, "KICK", &kickEnumValue);
+    BOOL hasPowerKick = DBGetStaticValue(kickStateClass, "POWER_KICK", &powerEnumValue);
+    if (!hasKick || !hasPowerKick || !context->kickDown || !context->kickUp || !context->getKickState) return NO;
+
+    memcpy(&context->kickStateValue, &kickEnumValue, sizeof(int32_t));
+    memcpy(&context->powerKickStateValue, &powerEnumValue, sizeof(int32_t));
+
+    // Enum constants are value data, not object references. Read them through
+    // the metadata-backed static field API into correctly sized storage.
+    int32_t kickValue = 0;
+    int32_t powerValue = 0;
+    DBGetStaticValue(kickStateClass, "KICK", &kickValue);
+    DBGetStaticValue(kickStateClass, "POWER_KICK", &powerValue);
+    context->kickStateValue = kickValue;
+    context->powerKickStateValue = powerValue;
+    return YES;
+}
+
+static void DBFinishMacro(NSString *message) {
+    gDBMacroRunning = NO;
+    if (gDBStatus) gDBStatus.text = message;
+}
+
+static BOOL DBPressAndVerify(void *button, void *downMethod, DBKickMacroContext *context, int32_t expectedState) {
+    if (!DBInvokeNoArgs(downMethod, button)) return NO;
+    int32_t actualState = 0;
+    if (!DBReadKickState(context, &actualState) || actualState != expectedState) {
+        DBInvokeNoArgs(context->kickUp, button);
+        return NO;
+    }
+    return YES;
+}
+
+static void DBRunKickMacro(void) {
+    if (gDBMacroRunning) {
+        if (gDBStatus) gDBStatus.text = @"Macro já está em execução";
+        return;
+    }
+    gDBMacroRunning = YES;
+
+    DBKickMacroContext context;
+    if (!DBResolveKickMacro(&context)) {
+        DBFinishMacro(@"Controle do MamoBall não disponível nesta tela");
+        return;
+    }
+
+    CGFloat holdMs = MAX(10.0, MIN(gDBHoldMs, 150.0));
+    CGFloat gapMs = MAX(50.0, MIN(gDBGapMs, 800.0));
+
+    if (!DBPressAndVerify(context.kickButton, context.kickDown, &context, context.kickStateValue)) {
+        DBFinishMacro(@"Kick não foi confirmado pelo jogo");
+        return;
+    }
+    if (gDBStatus) gDBStatus.text = @"Kick acionado";
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(holdMs * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        if (!DBInvokeNoArgs(context.kickUp, context.kickButton)) {
+            DBFinishMacro(@"Falha ao liberar Kick");
+            return;
+        }
+        if (gDBStatus) gDBStatus.text = @"Kick liberado — aguardando 300 ms";
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gapMs * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+            if (!DBPressAndVerify(context.powerKickButton, context.powerDown, &context, context.powerKickStateValue)) {
+                DBInvokeNoArgs(context.powerUp, context.powerKickButton);
+                DBFinishMacro(@"Power Kick não foi confirmado pelo jogo");
+                return;
+            }
+            if (gDBStatus) gDBStatus.text = @"Power Kick acionado";
+
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(holdMs * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                BOOL released = DBInvokeNoArgs(context.powerUp, context.powerKickButton);
+                DBFinishMacro(released ? @"Macro concluído" : @"Falha ao liberar Power Kick");
+            });
+        });
+    });
+}
+
 @interface DBBoosterTarget : NSObject
 - (void)handleHandleTap:(id)sender;
 - (void)handleHandleHold:(UILongPressGestureRecognizer *)gesture;
@@ -80,9 +315,7 @@ static void DBSetPanelVisible(BOOL visible) {
 @implementation DBBoosterTarget
 - (void)handleHandleTap:(id)sender {
     (void)sender;
-    // O toque curto fica reservado ao macro. A sequência de passe e chute
-    // ainda não está conectada aos controles reais do MamoBall.
-    gDBStatus.text = @"Macro passe → chute ainda não conectado";
+    DBRunKickMacro();
 }
 - (void)handleHandleHold:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state == UIGestureRecognizerStateBegan) {
