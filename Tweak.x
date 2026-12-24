@@ -54,7 +54,7 @@ static void DBUpdateValues(void) {
 
 static void DBSetPanelVisible(BOOL visible) {
     gDBPanel.hidden = !visible;
-    gDBStatus.text = visible ? @"CONFIGURAÇÃO ABERTA" : @"Segure o DB para abrir o painel";
+    gDBStatus.text = visible ? @"CONFIGURAÇÃO ABERTA" : @"Use três dedos para abrir o painel";
     if (visible && gDBHandle.superview) {
         CGRect buttonFrame = gDBHandle.frame;
         CGFloat panelX = buttonFrame.origin.x;
@@ -306,7 +306,7 @@ static void DBRunKickMacro(void) {
 
 @interface DBBoosterTarget : NSObject
 - (void)handleHandleTap:(id)sender;
-- (void)handleHandleHold:(UILongPressGestureRecognizer *)gesture;
+- (void)handleThreeFingerHold:(UILongPressGestureRecognizer *)gesture;
 - (void)handleHandlePan:(UIPanGestureRecognizer *)gesture;
 - (void)holdChanged:(UISlider *)slider;
 - (void)gapChanged:(UISlider *)slider;
@@ -317,16 +317,9 @@ static void DBRunKickMacro(void) {
     (void)sender;
     DBRunKickMacro();
 }
-- (void)handleHandleHold:(UILongPressGestureRecognizer *)gesture {
+- (void)handleThreeFingerHold:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state == UIGestureRecognizerStateBegan) {
-        gDBLongPressHandled = YES;
         DBSetPanelVisible(gDBPanel.hidden);
-    } else if (gesture.state == UIGestureRecognizerStateEnded ||
-               gesture.state == UIGestureRecognizerStateCancelled ||
-               gesture.state == UIGestureRecognizerStateFailed) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            gDBLongPressHandled = NO;
-        });
     }
 }
 - (void)handleHandlePan:(UIPanGestureRecognizer *)gesture {
@@ -385,11 +378,12 @@ static void DBInstallPanel(void) {
     gDBHandle.titleLabel.font = [UIFont boldSystemFontOfSize:19];
     [gDBHandle addTarget:gDBTarget action:@selector(handleHandleTap:) forControlEvents:UIControlEventTouchUpInside];
 
-    UILongPressGestureRecognizer *handleHold = [[UILongPressGestureRecognizer alloc] initWithTarget:gDBTarget action:@selector(handleHandleHold:)];
-    handleHold.minimumPressDuration = 0.65;
-    handleHold.numberOfTouchesRequired = 1;
-    handleHold.cancelsTouchesInView = YES;
-    [gDBHandle addGestureRecognizer:handleHold];
+    UILongPressGestureRecognizer *threeFingerHold = [[UILongPressGestureRecognizer alloc] initWithTarget:gDBTarget action:@selector(handleThreeFingerHold:)];
+    threeFingerHold.minimumPressDuration = 0.25;
+    threeFingerHold.numberOfTouchesRequired = 3;
+    threeFingerHold.cancelsTouchesInView = NO;
+    threeFingerHold.delaysTouchesBegan = NO;
+    [root.view addGestureRecognizer:threeFingerHold];
 
     UIPanGestureRecognizer *handlePan = [[UIPanGestureRecognizer alloc] initWithTarget:gDBTarget action:@selector(handleHandlePan:)];
     handlePan.minimumNumberOfTouches = 1;
@@ -406,7 +400,7 @@ static void DBInstallPanel(void) {
     [root.view addSubview:gDBPanel];
 
     [gDBPanel addSubview:DBLabel(@"DB BOOSTER", CGRectMake(16, 12, 240, 25), 18, UIColor.whiteColor)];
-    gDBStatus = DBLabel(@"Segure o DB para abrir o painel", CGRectMake(16, 39, 248, 18), 11, [UIColor colorWithWhite:0.75 alpha:1]);
+    gDBStatus = DBLabel(@"Use três dedos para abrir o painel", CGRectMake(16, 39, 248, 18), 11, [UIColor colorWithWhite:0.75 alpha:1]);
     [gDBPanel addSubview:gDBStatus];
 
     [gDBPanel addSubview:DBLabel(@"Duração do toque", CGRectMake(16, 69, 160, 20), 13, UIColor.whiteColor)];
@@ -433,7 +427,7 @@ static void DBInstallPanel(void) {
     [gapSlider addTarget:gDBTarget action:@selector(gapChanged:) forControlEvents:UIControlEventValueChanged];
     [gDBPanel addSubview:gapSlider];
 
-    UILabel *note = DBLabel(@"Toque curto: macro (a integrar). Segure: painel. Arraste: mover botão.", CGRectMake(16, 187, 250, 26), 10, [UIColor colorWithWhite:0.72 alpha:1]);
+    UILabel *note = DBLabel(@"Toque curto: Kick → Power Kick. Três dedos: painel. Arraste: mover botão.", CGRectMake(16, 187, 250, 26), 10, [UIColor colorWithWhite:0.72 alpha:1]);
     note.numberOfLines = 2;
     [gDBPanel addSubview:note];
 
