@@ -28,7 +28,9 @@ jobs:
           ln -s "$SDK_DIR" "$HOME/theos/sdks/$(basename "$SDK_DIR")"
 
       - name: Install signing utility
-        run: brew install ldid
+        run: |
+          brew unlink openssl@1.1 || true
+          brew install ldid
 
       - name: Build package
         run: |
